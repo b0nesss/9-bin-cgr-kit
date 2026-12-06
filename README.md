@@ -40,17 +40,28 @@ cd build
 ./cgr_demo                                               # walkthrough + pictures in ./demo_output
 ./cgr_run ../configs/nine_bin_depth_mag.ini              # full analysis -> ../results/...
 ./cgr_run --list                                         # component names usable in configs
+./cgr_benchmark ../results/benchmark_9bin                # validation on synthetic sequences (section 9)
 ```
 
 > `make_synthetic_quakes` produces **synthetic** data (a simple clustering model). It is only for
 > testing the software. Use a real catalogue (e.g. a USGS CSV export) for any scientific result.
 
-Three example configurations are included:
+Example configurations:
 
-| Config | Grid | What it shows |
-|---|---|---|
-| `configs/paper_4bin_zones.ini` | k=2 | The Epicentre paper's structure: 4 zones, subseries split at M > 7 (merged within 100 days), Proximity Index vs the latest period, surrogate tests |
-| `configs/nine_bin_depth_mag.ini` | k=3 | 9 bins: x-axis = depth (3 levels), y-axis = magnitude (3 levels) |
+| Config | Grid | Data | What it shows |
+|---|---|---|---|
+| `configs/paper_4bin_usgs.ini` | k=2 | **real** USGS catalogue | Reproduction of the Epicentre paper (CSF 2023): 4 zones, its 19 subseries, PI vs the latest period with chance levels, surrogate tests. Results: `docs/reproduction_shaju2023.md` |
+| `configs/nine_bin_depth_mag.ini` | k=3 | synthetic | 9 bins: x-axis = depth (3 levels), y-axis = magnitude (3 levels); publication SVG figures |
+| `configs/paper_4bin_zones.ini` | k=2 | synthetic | Same structure as the paper on the fake catalogue (for trying things out) |
+
+### Other programs
+
+| Program | Job |
+|---|---|
+| `cgr_benchmark [dir] [N] [seed]` | Validation of the nine-bin method on sequences with known structure: uniform, weighted, periodic, and "planted" rules. Writes `summary.md` (tables) and SVG figures |
+| `prepare_usgs_zones out.csv in*.csv` | Earthquake-specific: puts each USGS epicentre into the paper's four zones |
+| `cgr_verify [results_dir]` | Independent check of a 9-bin `cgr_run` result (shares no code with the library) |
+| `cgr_demo` | Walkthrough and background-chapter pictures (Sierpinski triangle, fern, random fill) |
 
 ## 3. How it is organised
 
@@ -66,8 +77,8 @@ Each folder under `include/cgr/` and `src/` is one part of the job:
 | `analysis/` | **Count patterns**, name boxes, statistics | `AddressCodec`, `PatternArray`, `PatternReport` |
 | `compare/` | **Compare two results** | `SimilarityMeasure` → `ProximityIndex`, `EuclideanDistance`, `HellingerDistance` |
 | `surrogate/` | **Fake sequences** and significance tests | `SurrogateGenerator` → `UniformSurrogate`, `PeriodicSurrogate`, `WeightedSurrogate`, `ShuffleSurrogate`, `MarkovSurrogate`; `surrogate_test()` |
-| `segment/` | **Split into periods** | `Segmenter` → `NoSegmenter`, `EventSegmenter`, `CountSegmenter`, `TimeWindowSegmenter` |
-| `io/` | **Save results** | `Exporter` → `CsvExporter`, `BmpExporter`; point/report/matrix writers |
+| `segment/` | **Split into periods** | `Segmenter` → `NoSegmenter`, `EventSegmenter`, `CutSegmenter`, `CountSegmenter`, `TimeWindowSegmenter` |
+| `io/` | **Save results** | `Exporter` → `CsvExporter`, `SvgExporter`, `PngExporter`, `BmpExporter`; `write_pc_svg`, `write_line_svg` (figures); point/report/matrix writers |
 | `app/` | **Connect everything** from a config file | `Config`, `Registry` (factories), `Pipeline` |
 
 ```
@@ -158,11 +169,14 @@ categories = CIR, NH, NEH, BA     ; label order
 ; fallback = BA                   ; category for unknown values (otherwise an error)
 
 [segment]
-type = event                      ; none | event | count | time
+type = event                      ; none | event | cuts | count | time
 field = mag
 threshold = 7.0                   ; a segment ends with each event above this
 merge_days = 100                  ; merge events closer than this (aftershocks)
+merge_if_same = zone              ; optional: ... but only if this text field is equal
+; type = cuts: cuts = 1988-11-06T13:03:19Z, 1997-02-27T21:08:02Z, ...  (segment ends at each time)
 ; size = 1000 (count)   width_days = 365 (time)
+; long values may continue on indented lines
 
 [analysis]
 orders = 2, 3
@@ -172,8 +186,9 @@ points = true                     ; write chaos-game points
 
 [compare]                         ; used when there is more than one segment
 measure = proximity_index         ; proximity_index | euclidean | hellinger
-order = 3
+orders = 3, 4, 5                  ; one table column / chart line per order (or: order = 3)
 reference = last                  ; last | first | <segment label>
+chance_runs = 20                  ; chance level of the measure for each segment's length (0 = off)
 
 [surrogate]
 types = shuffle, markov1          ; uniform | weighted | shuffle | markov1 | periodic
@@ -183,8 +198,13 @@ seed = 42
 
 [output]
 dir = results
-exporters = csv, bmp
-image_size = 512
+exporters = csv, svg, png         ; csv | svg (publication figure) | png | bmp
+image_size = 512                  ; png / bmp
+title = My data                   ; svg: figure title (", order M" is added)
+x_label = focal depth             ; svg: what the columns mean ...
+x_levels = <= 20 km, 20-50 km, > 50 km
+y_label = magnitude               ; ... and the rows (bottom to top)
+y_levels = M <= 4.5, 4.5-5.5, M > 5.5
 ```
 
 **Attribute-to-axis rule:** with 2 attributes of exactly `k` levels each, the first is the x-axis
@@ -199,12 +219,13 @@ frequencies are always computed from the observed symbol frequencies, so this is
 
 | File | Contents |
 |---|---|
-| `summary.txt` | Everything below in readable form: frequencies, top/bottom/forbidden patterns, PI, surrogate tests |
+| `summary.txt` | Everything below in readable form: frequencies, top/bottom/forbidden patterns (with how many empty boxes chance alone would give), PI with chance levels, surrogate tests. The whole sequence is always analysed as `all`, then each segment |
 | `sequence.csv` | time, symbol for every record |
-| `arrays/<segment>_order<M>.csv/.bmp` | PC array per segment and order (BMP: the square, row 1 at the bottom) |
+| `arrays/<segment>_order<M>.csv/.svg/.png/.bmp` | PC array per segment and order. SVG: colour bar, region grid, labels 1..9, axis names; hover a box in a browser to see its count |
 | `reports/<segment>_order<M>_patterns.csv` | Every box: address, pattern (oldest first), count, %, expected %, observed/expected, P(empty by chance) |
-| `points.csv/.bmp` | Chaos-game points of the full sequence |
+| `points.csv/.png/.bmp` | Chaos-game points of the full sequence |
 | `compare/<measure>_order<M>.csv` | Distance matrix between segments |
+| `compare/<measure>_vs_<ref>.csv/.svg` | Every segment vs the reference, per order, with chance levels; chart |
 | `surrogate/<type>_order<M>.csv` | Per box: observed, surrogate mean/sd, z, empirical p-values |
 
 **Reading addresses:** an address is the pattern **read backwards** (newest event first), as in the
@@ -212,7 +233,7 @@ papers' tables. The `pattern` column gives the same thing in the order events ha
 
 ## 8. What the tests verify
 
-`ctest` runs 27 test cases, including:
+`ctest` runs 29 test cases, including:
 
 * the papers' Fig. 2 example `412113424` visits boxes 214, 121, 112, 311, 431, 243, 424;
 * the nine-bin maps match `T(x,y) = (x/3, y/3) + offset`, and the length-2 address layout matches the slide;
@@ -220,7 +241,8 @@ papers' tables. The `pattern` column gives the same thing in the order events ha
 * uniform random data fills every grid evenly; a periodic sequence occupies only a few boxes;
 * Proximity Index: 0 for identical arrays, symmetric, equals half the L1 distance, 100 for disjoint
   arrays, and never decreases with order;
-* binners, encoders, segmenters (including aftershock merging), CSV parsing, exporters, config and registry.
+* binners, encoders, segmenters (aftershock merging, same-zone merging, explicit cuts), CSV parsing,
+  exporters, config (including continued lines) and registry.
 
 ### Independent check: `cgr_verify`
 
@@ -238,8 +260,14 @@ After a long run of one symbol (e.g. 3,3,3,...) a `double` coordinate rounds to 
 next few boxes are misread (22 of 14,503 order-3 points on the sample data). cgrkit counts patterns
 from the symbols, so its counts are exact; the points are used only for pictures.
 
-## 9. Still to do / to check with your supervisor
+## 9. Validation on synthetic data (`cgr_benchmark`)
 
-* Run the 4-bin configuration on the **real catalogue** and compare with the published tables and
-  the supervisor's MATLAB code (`github.com/cyrilcs1/CGR-EPICENTRE`, `CGR-EQ-Focal-Depth-Analyzer`).
-* Decide the real-data application(s) and the binning choices.
+`cgr_benchmark` grades the nine-bin method on sequences whose answer is known. Highlights at N = 20,000:
+
+* random data fills the square evenly: the spread of box counts matches theory `sqrt(9^M / N)` to 2-3 decimals;
+* the Proximity Index between two samples of the *same* random process is far from 0 for short sequences
+  (order 3: ~46 at N = 1,000, ~11 at N = 20,000), so real PI values must be read against this chance level;
+* unequal symbol frequencies alone produce no "forbidden" boxes (25 empty order-3 boxes, none flagged);
+* two hidden rules (never "7 then 3"; "1, 5" followed by 9 60 % of the time) are both found and ranked first.
+
+Full tables: `results/benchmark_9bin/summary.md`.

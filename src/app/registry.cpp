@@ -51,7 +51,16 @@ void register_builtins(Registry& r) {
     });
     r.segmenters.add("event", [](const ConfigSection& s) -> std::unique_ptr<Segmenter> {
         double merge = s.get_double("merge_window", 0.0) + 86400.0 * s.get_double("merge_days", 0.0);
-        return std::make_unique<EventSegmenter>(s.get("field"), s.get_double("threshold"), merge);
+        return std::make_unique<EventSegmenter>(s.get("field"), s.get_double("threshold"), merge, s.get("merge_if_same", ""));
+    });
+    // cuts = 1988-11-06T13:03:19Z, 1997-02-27T21:08:02Z, ...   (dates/times, or plain numbers)
+    r.segmenters.add("cuts", [](const ConfigSection& s) -> std::unique_ptr<Segmenter> {
+        std::vector<double> cuts;
+        for (const auto& t : s.get_list("cuts")) {
+            if (auto v = parse_iso_time(t)) cuts.push_back(*v);
+            else cuts.push_back(std::stod(t));
+        }
+        return std::make_unique<CutSegmenter>(std::move(cuts));
     });
     r.segmenters.add("count", [](const ConfigSection& s) -> std::unique_ptr<Segmenter> {
         return std::make_unique<CountSegmenter>(s.get_size("size"));
@@ -76,6 +85,19 @@ void register_builtins(Registry& r) {
     r.exporters.add("csv", [](const ConfigSection&) -> std::unique_ptr<Exporter> { return std::make_unique<CsvExporter>(); });
     r.exporters.add("bmp", [](const ConfigSection& s) -> std::unique_ptr<Exporter> {
         return std::make_unique<BmpExporter>(s.get_size("image_size", 512));
+    });
+    r.exporters.add("png", [](const ConfigSection& s) -> std::unique_ptr<Exporter> {
+        return std::make_unique<PngExporter>(s.get_size("image_size", 512));
+    });
+    // svg options (all optional, in [output]): title, x_label, y_label, x_levels, y_levels
+    r.exporters.add("svg", [](const ConfigSection& s) -> std::unique_ptr<Exporter> {
+        PcPlotStyle st;
+        st.title = s.get("title", "");
+        st.x_label = s.get("x_label", "");
+        st.y_label = s.get("y_label", "");
+        if (s.has("x_levels")) st.x_levels = s.get_list("x_levels");
+        if (s.has("y_levels")) st.y_levels = s.get_list("y_levels");
+        return std::make_unique<SvgExporter>(std::move(st));
     });
 
     // ---- surrogates (get the real sequence as context) ----

@@ -43,36 +43,24 @@ std::filesystem::path CsvExporter::write(const PatternArray& a, const std::files
     return path;
 }
 
-std::filesystem::path BmpExporter::write(const PatternArray& a, const std::filesystem::path& stem) const {
+namespace {
+Image pc_image(const PatternArray& a, std::size_t target) {
     const std::size_t side = a.codec().side();
-    const std::size_t px = std::max<std::size_t>(1, target_ / side);
+    const std::size_t px = std::max<std::size_t>(1, target / side);
     Image img(side * px, side * px, Rgb{255, 255, 255});
     auto pct = a.percentages();
     double vmax = 0;
     for (double v : pct) vmax = std::max(vmax, v);
     for (std::size_t i = 0; i < a.cells(); ++i) {
+        if (pct[i] <= 0) continue;   // empty boxes stay white
         auto ax = a.codec().axis_indices(i);
         img.fill_rect(ax[0] * px, ax[1] * px, px, px, heat_colour(norm_log(pct[i], vmax)));
     }
-    auto path = with_ext(stem, extension());
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    img.write_bmp(path);
-    return path;
+    return img;
 }
-
-void write_points_csv(const PointCloud& pts, const std::filesystem::path& path) {
-    auto out = open_out(path);
-    out << "x,y\n";
-    for (std::size_t i = 0; i < pts.size(); ++i) {
-        auto p = pts.point(i);
-        for (std::size_t a = 0; a < pts.dim; ++a) out << (a ? "," : "") << std::format("{:.10g}", p[a]);
-        out << '\n';
-    }
-}
-
-void write_points_bmp(const PointCloud& pts, const std::filesystem::path& path, std::size_t size) {
-    if (pts.dim != 2) throw CgrError("write_points_bmp: points must be 2D");
-    if (!pts.size()) throw CgrError("write_points_bmp: no points");
+Image points_image(const PointCloud& pts, std::size_t size) {
+    if (pts.dim != 2) throw CgrError("points image: points must be 2D");
+    if (!pts.size()) throw CgrError("points image: no points");
     // Raster resolution adapts to the number of points (about 2 points per occupied pixel on average
     // for uniform data), then each raster cell is drawn as a block in the final image.
     const auto res = std::clamp<std::size_t>(
@@ -94,8 +82,58 @@ void write_points_bmp(const PointCloud& pts, const std::filesystem::path& path, 
             double t = mx > 1 ? 0.3 + 0.7 * std::log(static_cast<double>(c)) / std::log(static_cast<double>(mx)) : 1.0;
             img.fill_rect(x * block, y * block, block, block, heat_colour(t));
         }
-    if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
-    img.write_bmp(path);
+    return img;
+}
+void ensure_parent(const std::filesystem::path& p) {
+    if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
+}
+} // namespace
+
+std::filesystem::path BmpExporter::write(const PatternArray& a, const std::filesystem::path& stem) const {
+    auto path = with_ext(stem, extension());
+    ensure_parent(path);
+    pc_image(a, target_).write_bmp(path);
+    return path;
+}
+
+std::filesystem::path PngExporter::write(const PatternArray& a, const std::filesystem::path& stem) const {
+    auto path = with_ext(stem, extension());
+    ensure_parent(path);
+    pc_image(a, target_).write_png(path);
+    return path;
+}
+
+std::filesystem::path SvgExporter::write(const PatternArray& a, const std::filesystem::path& stem) const {
+    PcPlotStyle st = style_;
+    const std::string name = stem.filename().string();
+    std::string segment;
+    if (auto pos = name.rfind("_order"); pos != std::string::npos) segment = name.substr(0, pos);
+    st.title = std::format("{}{}order {}", st.title.empty() ? "PC plot" : st.title, ", ", a.order());
+    if (!segment.empty() && segment != "all") st.title += ", segment " + segment;
+    if (st.subtitle.empty())
+        st.subtitle = std::format("{} bins · {} patterns · {} boxes, {} empty", a.grid().bins(), group_digits(a.total()),
+                                  group_digits(a.cells()), group_digits(a.empty_cells()));
+    return write_pc_svg(a, stem, st);
+}
+
+void write_points_csv(const PointCloud& pts, const std::filesystem::path& path) {
+    auto out = open_out(path);
+    out << "x,y\n";
+    for (std::size_t i = 0; i < pts.size(); ++i) {
+        auto p = pts.point(i);
+        for (std::size_t a = 0; a < pts.dim; ++a) out << (a ? "," : "") << std::format("{:.10g}", p[a]);
+        out << '\n';
+    }
+}
+
+void write_points_bmp(const PointCloud& pts, const std::filesystem::path& path, std::size_t size) {
+    ensure_parent(path);
+    points_image(pts, size).write_bmp(path);
+}
+
+void write_points_png(const PointCloud& pts, const std::filesystem::path& path, std::size_t size) {
+    ensure_parent(path);
+    points_image(pts, size).write_png(path);
 }
 
 void write_report_csv(const std::vector<PatternStat>& stats, const std::filesystem::path& path) {

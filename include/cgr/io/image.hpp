@@ -1,8 +1,9 @@
 #pragma once
-// Minimal dependency-free RGB image with BMP output (opens on Windows, macOS, Linux).
+// Minimal dependency-free RGB image with BMP and PNG output (opens on Windows, macOS, Linux).
 
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace cgr {
@@ -19,14 +20,24 @@ public:
     [[nodiscard]] Rgb get(std::size_t x, std::size_t y) const;
     void fill_rect(std::size_t x0, std::size_t y0, std::size_t w, std::size_t h, Rgb c);
     void write_bmp(const std::filesystem::path& path) const;
+    /// PNG file (uncompressed deflate blocks: larger than a normal PNG, but needs no zlib).
+    void write_png(const std::filesystem::path& path) const;
+    /// The bytes of the PNG file, e.g. to embed in an SVG.
+    [[nodiscard]] std::vector<std::uint8_t> png_bytes() const;
 
 private:
     std::size_t w_, h_;
     std::vector<Rgb> px_;
 };
 
-/// Colour for a value in [0, 1]: white (0) -> yellow -> orange -> red -> dark brown (1),
-/// similar to the colour bars in the source papers.
+/// Colour for a value in (0, 1] on a single-hue sequential scale: light blue (small) -> dark blue
+/// (large). Callers keep 0 / "empty" as white so that "never happened" stays distinct from "rare".
 Rgb heat_colour(double t);
+
+/// The same scale as "#rrggbb" text (for SVG).
+std::string hex(Rgb c);
+
+/// Standard base64 (for embedding PNG bytes in SVG).
+std::string base64(const std::vector<std::uint8_t>& bytes);
 
 } // namespace cgr

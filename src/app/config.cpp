@@ -90,10 +90,11 @@ std::vector<std::size_t> ConfigSection::get_sizes(const std::string& key) const 
 Config Config::parse(const std::string& text) {
     Config cfg;
     std::stringstream in(text);
-    std::string line, current;
+    std::string line, current, last_key;
     std::size_t lineno = 0;
     while (std::getline(in, line)) {
         ++lineno;
+        const bool indented = !line.empty() && (line.front() == ' ' || line.front() == '\t');
         // strip comments (; or #) that are not inside the value's quotes (quotes unsupported: keep simple)
         auto c = line.find_first_of(";#");
         if (c != std::string::npos) line = line.substr(0, c);
@@ -102,13 +103,20 @@ Config Config::parse(const std::string& text) {
         if (line.front() == '[') {
             if (line.back() != ']') throw CgrError("config line " + std::to_string(lineno) + ": bad section header");
             current = trim_copy(line.substr(1, line.size() - 2));
+            last_key.clear();
             cfg.sections_.try_emplace(current, current);
             continue;
         }
         auto eq = line.find('=');
+        if (eq == std::string::npos && indented && !last_key.empty()) {   // continuation of a long value
+            auto& sec = cfg.sections_.at(current);
+            sec.set(last_key, sec.get(last_key) + " " + line);
+            continue;
+        }
         if (eq == std::string::npos) throw CgrError("config line " + std::to_string(lineno) + ": expected key = value");
         if (current.empty()) throw CgrError("config line " + std::to_string(lineno) + ": key outside a [section]");
-        cfg.sections_.at(current).set(trim_copy(line.substr(0, eq)), trim_copy(line.substr(eq + 1)));
+        last_key = trim_copy(line.substr(0, eq));
+        cfg.sections_.at(current).set(last_key, trim_copy(line.substr(eq + 1)));
     }
     return cfg;
 }

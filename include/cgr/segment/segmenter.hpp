@@ -35,15 +35,30 @@ public:
 /// last record of its segment, like "SSQ ends with the M>7 earthquake").
 /// If the next qualifying event comes within `merge_window` (same time units as Record::time),
 /// the two segments are merged, mirroring how aftershocks were merged in the paper.
+/// With `same_field` set (e.g. "zone"), events are merged only if that text field is equal,
+/// i.e. "an aftershock is a later big event in the SAME zone within the window".
 class EventSegmenter final : public Segmenter {
 public:
-    EventSegmenter(std::string field, double threshold, double merge_window = 0.0);
+    EventSegmenter(std::string field, double threshold, double merge_window = 0.0, std::string same_field = "");
     [[nodiscard]] std::vector<Segment> segment(const Dataset& data) const override;
     [[nodiscard]] std::string name() const override;
 
 private:
     std::string field_;
     double threshold_, merge_window_;
+    std::string same_field_;
+};
+
+/// Explicit cut times: segment i ends with the last record whose time is <= cuts[i].
+/// For reproducing a published split exactly, or when the breakpoints are known in advance.
+class CutSegmenter final : public Segmenter {
+public:
+    explicit CutSegmenter(std::vector<double> cuts);
+    [[nodiscard]] std::vector<Segment> segment(const Dataset& data) const override;
+    [[nodiscard]] std::string name() const override;
+
+private:
+    std::vector<double> cuts_;
 };
 
 /// Fixed number of records per segment (last one may be shorter).

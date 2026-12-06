@@ -17,6 +17,7 @@
 #include "cgr/segment/segmenter.hpp"
 #include "cgr/io/image.hpp"
 #include "cgr/io/exporter.hpp"
+#include "cgr/io/svg.hpp"
 #include "cgr/app/config.hpp"
 #include "cgr/app/registry.hpp"
 #include "cgr/app/pipeline.hpp"

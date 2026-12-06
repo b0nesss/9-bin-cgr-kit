@@ -158,3 +158,36 @@ TEST_CASE("config + registry: components are created by name") {
     CHECK_THROWS(reg.measures.create("does_not_exist", cfg.section("x")));
     CHECK(reg.surrogates.contains("markov1"));
 }
+
+TEST_CASE("config: indented lines continue a long value") {
+    auto cfg = Config::parse("[s]\ncuts = 1, 2,\n       3, 4 ; comment\nnext = x\n");
+    CHECK_EQ(cfg.section("s").get_sizes("cuts").size(), 4u);
+    CHECK_EQ(cfg.section("s").get("next"), std::string("x"));
+}
+
+TEST_CASE("segmenters: explicit cuts and same-zone aftershock merging") {
+    Dataset ds;
+    const double day = 86400;
+    // t (days), mag, zone
+    struct R { double t, m; const char* z; };
+    for (R r : {R{0, 4, "A"}, R{10, 7.5, "A"}, R{20, 4, "B"}, R{50, 7.2, "A"}, R{60, 4, "A"}, R{70, 7.3, "B"}, R{80, 4, "B"}}) {
+        Record rec;
+        rec.time = r.t * day;
+        rec.numeric["mag"] = r.m;
+        rec.text["zone"] = r.z;
+        ds.records.push_back(rec);
+    }
+    // any-zone merge within 100 days: all three big events collapse into one cut (the last, t=70)
+    CHECK_EQ(EventSegmenter("mag", 7.0, 100 * day).segment(ds).size(), 2u);
+    // same-zone merge: 10 (A) and 50 (A) merge; 50 (A) -> 70 (B) does not -> cuts at 50 and 70
+    auto same = EventSegmenter("mag", 7.0, 100 * day, "zone").segment(ds);
+    CHECK_EQ(same.size(), 3u);
+    CHECK_EQ(same[0].end, 4u);
+    CHECK_EQ(same[1].end, 6u);
+    // explicit cuts (inclusive)
+    auto cut = CutSegmenter({10 * day, 70 * day}).segment(ds);
+    CHECK_EQ(cut.size(), 3u);
+    CHECK_EQ(cut[0].size(), 2u);
+    CHECK_EQ(cut[1].size(), 4u);
+    CHECK_EQ(cut[2].size(), 1u);
+}
