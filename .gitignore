@@ -1,0 +1,6 @@
+build/
+results/
+demo_output/
+data/synthetic_quakes.csv
+*.bmp
+*.vtk
