@@ -140,8 +140,17 @@ PipelineResult Pipeline::run(std::ostream* log) const {
     const std::size_t top = an.get_size("top", 10);
     const double min_expected = an.get_double("min_expected", 5.0);
     std::vector<std::unique_ptr<Exporter>> exporters;
-    for (const auto& e : (out_s.has("exporters") ? out_s.get_list("exporters") : std::vector<std::string>{"csv", "bmp"}))
+    bool want_svg = false;
+    for (const auto& e : (out_s.has("exporters") ? out_s.get_list("exporters") : std::vector<std::string>{"csv", "bmp"})) {
         exporters.push_back(reg.exporters.create(e, out_s));
+        want_svg = want_svg || e == "svg";
+    }
+    PcPlotStyle ratio_style;   // for the observed/expected figures (same axis names as the PC plots)
+    ratio_style.x_label = out_s.get("x_label", "");
+    ratio_style.y_label = out_s.get("y_label", "");
+    if (out_s.has("x_levels")) ratio_style.x_levels = out_s.get_list("x_levels");
+    if (out_s.has("y_levels")) ratio_style.y_levels = out_s.get_list("y_levels");
+    const std::string plot_title = out_s.get("title", "PC plot");
 
     // the whole sequence is always analysed ("all"), then each segment if there are several
     std::vector<Segment> to_analyse{Segment{0, seq.size(), "all"}};
@@ -162,6 +171,17 @@ PipelineResult Pipeline::run(std::ostream* log) const {
                 catch (const CgrError& e) { sum << "  (" << ex->name() << " skipped: " << e.what() << ")\n"; }
             }
             PatternReport rep(pa, part.frequencies());
+            if (want_svg) {
+                std::vector<double> ratio(pa.cells(), 0.0), expected(pa.cells(), 0.0);
+                for (const auto& st : rep.all()) { ratio[st.index] = st.ratio; expected[st.index] = st.expected_count; }
+                PcPlotStyle rs = ratio_style;
+                rs.title = std::format("{}, order {}{}: observed / expected", plot_title, order,
+                                       seg.label == "all" ? "" : ", segment " + seg.label);
+                rs.subtitle = "red = more often than if events were independent, blue = less often, grey = as expected";
+                res.files.push_back(write_ratio_svg(pa, ratio, expected,
+                                                    out / "arrays" / std::format("{}_order{}_obs_exp", seg.label, order), rs,
+                                                    min_expected));
+            }
             auto rp = out / "reports" / std::format("{}_order{}_patterns.csv", seg.label, order);
             write_report_csv(rep.all(), rp);
             res.files.push_back(rp);
@@ -307,24 +327,30 @@ PipelineResult Pipeline::run(std::ostream* log) const {
     const auto& ss = config_.section_or_empty("surrogate");
     auto types = ss.get_list("types");
     if (!types.empty()) {
-        const std::size_t runs = ss.get_size("runs", 100), order = ss.get_size("order", orders.front());
+        const std::size_t runs = ss.get_size("runs", 100);
+        const auto sur_orders = ss.has("orders") ? ss.get_sizes("orders")
+                                                 : std::vector<std::size_t>{ss.get_size("order", orders.front())};
         Rng rng(ss.get_size("seed", 42));
         ProximityIndex pi;
-        sum << std::format("\n=== Surrogate tests (order {}, {} runs, measure proximity_index) ===\n", order, runs);
-        for (const auto& t : types) {
-            if (t == "markov1" && order < 3)
-                sum << "  note: markov1 keeps pair statistics, so it is only informative at order >= 3\n";
-            auto gen = reg.surrogates.create(t, ss, seq);
-            auto r = surrogate_test(seq, *gen, grid, order, runs, pi, rng);
-            auto p = out / "surrogate" / std::format("{}_order{}.csv", t, order);
-            write_significance_csv(r, AddressCodec(grid, order), p);
-            res.files.push_back(p);
-            std::size_t high = 0, low = 0;
-            for (const auto& b : r.boxes) { high += b.p_high <= 0.01; low += b.p_low <= 0.01; }
-            sum << std::format("  {:>9}: real-vs-fake PI {:.3f} +/- {:.3f}; fake-vs-fake PI {:.3f} +/- {:.3f}; "
-                               "{} boxes preferred, {} avoided (p <= 0.01)\n",
-                               t, r.data_vs_surrogate_mean, r.data_vs_surrogate_sd, r.surrogate_vs_surrogate_mean,
-                               r.surrogate_vs_surrogate_sd, high, low);
+        for (std::size_t order : sur_orders) {
+            sum << std::format("\n=== Surrogate tests (order {}, {} runs, measure proximity_index) ===\n", order, runs);
+            for (const auto& t : types) {
+                if (t == "markov1" && order < 3) {
+                    sum << "  markov1: skipped at order < 3 (it keeps pair statistics, so it cannot test pairs)\n";
+                    continue;
+                }
+                auto gen = reg.surrogates.create(t, ss, seq);
+                auto r = surrogate_test(seq, *gen, grid, order, runs, pi, rng);
+                auto p = out / "surrogate" / std::format("{}_order{}.csv", t, order);
+                write_significance_csv(r, AddressCodec(grid, order), p);
+                res.files.push_back(p);
+                std::size_t high = 0, low = 0;
+                for (const auto& b : r.boxes) { high += b.p_high <= 0.01; low += b.p_low <= 0.01; }
+                sum << std::format("  {:>9}: real-vs-fake PI {:.3f} +/- {:.3f}; fake-vs-fake PI {:.3f} +/- {:.3f}; "
+                                   "{} boxes preferred, {} avoided (p <= 0.01; about {:.1f} each expected by chance)\n",
+                                   t, r.data_vs_surrogate_mean, r.data_vs_surrogate_sd, r.surrogate_vs_surrogate_mean,
+                                   r.surrogate_vs_surrogate_sd, high, low, 0.01 * static_cast<double>(r.boxes.size()));
+            }
         }
         sum << "  (If real-vs-fake is clearly larger than fake-vs-fake, the data has structure that this kind of\n"
                "   surrogate does not reproduce.)\n";

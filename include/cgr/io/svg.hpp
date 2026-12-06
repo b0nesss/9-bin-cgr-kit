@@ -29,6 +29,14 @@ struct PcPlotStyle {
 /// Writes the PC plot of `array`; returns the path written (stem + ".svg").
 std::filesystem::path write_pc_svg(const PatternArray& array, const std::filesystem::path& stem, const PcPlotStyle& style);
 
+/// Enrichment plot: each box coloured by observed / expected (expected = independent symbols with the
+/// observed frequencies), on a diverging scale: red = more often than expected, blue = less, grey = as
+/// expected. log2 scale clamped at x1/4 .. x4. Boxes expected fewer than `min_expected` times are drawn
+/// white (too little data to say). `ratio[i]` and `expected[i]` are per box index.
+std::filesystem::path write_ratio_svg(const PatternArray& array, const std::vector<double>& ratio,
+                                      const std::vector<double>& expected, const std::filesystem::path& stem,
+                                      const PcPlotStyle& style, double min_expected = 5.0);
+
 struct LineSeries {
     std::string name;
     std::vector<double> y;                ///< one value per x position (NaN = gap)

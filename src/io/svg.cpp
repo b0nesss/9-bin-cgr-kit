@@ -88,6 +88,51 @@ std::string tick_text(double v, double step) {
     return std::format("{:.{}f}", v, decimals);
 }
 
+// Grid lines, region labels 1..k^2 and axis names of a PC-style square plot.
+void draw_frame(std::ostringstream& o, const PatternArray& a, const PcPlotStyle& st, double left, double top, double S) {
+    const std::size_t k = a.grid().k(), order = a.order();
+    // grid: level-2 boundaries (thin), level-1 region boundaries (stronger), frame
+    auto lines = [&](std::size_t parts, const char* colour, double width) {
+        for (std::size_t j = 1; j < parts; ++j) {
+            const double p = S * static_cast<double>(j) / static_cast<double>(parts);
+            o << std::format(R"(<line x1="{0}" y1="{1}" x2="{0}" y2="{2}" stroke="{3}" stroke-width="{4}"/>)", num(left + p),
+                             num(top), num(top + S), colour, width)
+              << '\n';
+            o << std::format(R"(<line x1="{0}" y1="{1}" x2="{2}" y2="{1}" stroke="{3}" stroke-width="{4}"/>)", num(left),
+                             num(top + p), num(left + S), colour, width)
+              << '\n';
+        }
+    };
+    if (order >= 3) lines(k * k, "#9c9c9c", 0.5);
+    if (order >= 2) lines(k, "#474747", 1.25);
+    o << std::format(R"(<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#474747" stroke-width="1"/>)", num(left),
+                     num(top), num(S), num(S))
+      << '\n';
+
+    // region labels 1..k^2 (top-left corner of each first-level region), with a white halo
+    for (std::size_t r = 0; r < k; ++r)
+        for (std::size_t c = 0; c < k; ++c) {
+            const double x = left + S * static_cast<double>(c) / static_cast<double>(k) + 5;
+            const double y = top + S - S * static_cast<double>(r + 1) / static_cast<double>(k) + 15;
+            text(o, x, y, std::to_string(1 + c + k * r), 12.5, kInk, "start",
+                 R"(font-weight="600" stroke="#ffffff" stroke-width="3" paint-order="stroke")");
+        }
+
+    // axis level names and labels
+    for (std::size_t c = 0; c < st.x_levels.size() && c < k; ++c)
+        text(o, left + S * (static_cast<double>(c) + 0.5) / static_cast<double>(k), top + S + 18, st.x_levels[c], 12, kInk2, "middle");
+    if (!st.x_label.empty()) text(o, left + S / 2, top + S + (st.x_levels.empty() ? 20 : 40), st.x_label, 13, kInk, "middle");
+    for (std::size_t r = 0; r < st.y_levels.size() && r < k; ++r) {
+        const double y = top + S - S * (static_cast<double>(r) + 0.5) / static_cast<double>(k);
+        text(o, left - 10, y, st.y_levels[r], 12, kInk2, "middle", std::format(R"t(transform="rotate(-90 {} {})")t", num(left - 10), num(y)));
+    }
+    if (!st.y_label.empty()) {
+        const double x = left - (st.y_levels.empty() ? 14 : 34), y = top + S / 2;
+        text(o, x, y, st.y_label, 13, kInk, "middle", std::format(R"t(transform="rotate(-90 {} {})")t", num(x), num(y)));
+    }
+
+}
+
 } // namespace
 
 std::string group_digits(std::uint64_t v) {
@@ -102,7 +147,7 @@ std::string group_digits(std::uint64_t v) {
 // ------------------------------------------------------------------ PC plot
 std::filesystem::path write_pc_svg(const PatternArray& a, const std::filesystem::path& stem, const PcPlotStyle& st) {
     const auto& codec = a.codec();
-    const std::size_t k = a.grid().k(), side = codec.side(), order = a.order();
+    const std::size_t side = codec.side();
     const double S = static_cast<double>(st.size);
     const bool has_y = !st.y_label.empty() || !st.y_levels.empty();
     const double left = has_y ? 74 : 34, top = st.subtitle.empty() ? 52 : 70, right = 128;
@@ -151,45 +196,7 @@ std::filesystem::path write_pc_svg(const PatternArray& a, const std::filesystem:
           << '\n';
     }
 
-    // grid: level-2 boundaries (thin), level-1 region boundaries (stronger), frame
-    auto lines = [&](std::size_t parts, const char* colour, double width) {
-        for (std::size_t j = 1; j < parts; ++j) {
-            const double p = S * static_cast<double>(j) / static_cast<double>(parts);
-            o << std::format(R"(<line x1="{0}" y1="{1}" x2="{0}" y2="{2}" stroke="{3}" stroke-width="{4}"/>)", num(left + p),
-                             num(top), num(top + S), colour, width)
-              << '\n';
-            o << std::format(R"(<line x1="{0}" y1="{1}" x2="{2}" y2="{1}" stroke="{3}" stroke-width="{4}"/>)", num(left),
-                             num(top + p), num(left + S), colour, width)
-              << '\n';
-        }
-    };
-    if (order >= 3) lines(k * k, "#9c9c9c", 0.5);
-    if (order >= 2) lines(k, "#474747", 1.25);
-    o << std::format(R"(<rect x="{}" y="{}" width="{}" height="{}" fill="none" stroke="#474747" stroke-width="1"/>)", num(left),
-                     num(top), num(S), num(S))
-      << '\n';
-
-    // region labels 1..k^2 (top-left corner of each first-level region), with a white halo
-    for (std::size_t r = 0; r < k; ++r)
-        for (std::size_t c = 0; c < k; ++c) {
-            const double x = left + S * static_cast<double>(c) / static_cast<double>(k) + 5;
-            const double y = top + S - S * static_cast<double>(r + 1) / static_cast<double>(k) + 15;
-            text(o, x, y, std::to_string(1 + c + k * r), 12.5, kInk, "start",
-                 R"(font-weight="600" stroke="#ffffff" stroke-width="3" paint-order="stroke")");
-        }
-
-    // axis level names and labels
-    for (std::size_t c = 0; c < st.x_levels.size() && c < k; ++c)
-        text(o, left + S * (static_cast<double>(c) + 0.5) / static_cast<double>(k), top + S + 18, st.x_levels[c], 12, kInk2, "middle");
-    if (!st.x_label.empty()) text(o, left + S / 2, top + S + (st.x_levels.empty() ? 20 : 40), st.x_label, 13, kInk, "middle");
-    for (std::size_t r = 0; r < st.y_levels.size() && r < k; ++r) {
-        const double y = top + S - S * (static_cast<double>(r) + 0.5) / static_cast<double>(k);
-        text(o, left - 10, y, st.y_levels[r], 12, kInk2, "middle", std::format(R"t(transform="rotate(-90 {} {})")t", num(left - 10), num(y)));
-    }
-    if (!st.y_label.empty()) {
-        const double x = left - (st.y_levels.empty() ? 14 : 34), y = top + S / 2;
-        text(o, x, y, st.y_label, 13, kInk, "middle", std::format(R"t(transform="rotate(-90 {} {})")t", num(x), num(y)));
-    }
+    draw_frame(o, a, st, left, top, S);
 
     // colour bar (log scale, 3 decades) + empty swatch
     const double bx = left + S + 26, bw = 14, bh = S - 44;
@@ -214,6 +221,101 @@ std::filesystem::path write_pc_svg(const PatternArray& a, const std::filesystem:
                      num(ey), num(bw))
       << '\n';
     text(o, bx + bw + 7, ey + 11, "0 (empty)", 11.5, kInk2);
+
+    auto path = stem;
+    path += ".svg";
+    save(o, path);
+    return path;
+}
+
+
+// ------------------------------------------------------------- enrichment
+namespace {
+Rgb mix(std::uint32_t a, std::uint32_t b, double u) {
+    auto ch = [&](int sh) {
+        const double x = (a >> sh) & 0xff, y = (b >> sh) & 0xff;
+        return static_cast<std::uint8_t>(std::lround(x + u * (y - x)));
+    };
+    return {ch(16), ch(8), ch(0)};
+}
+// t in [-1, 1]: -1 deep blue, 0 neutral grey, +1 deep red
+Rgb diverging(double t) {
+    t = std::clamp(t, -1.0, 1.0);
+    const std::uint32_t mid = 0xefefef;
+    if (t >= 0) return t < 0.5 ? mix(mid, 0xec4647, t / 0.5) : mix(0xec4647, 0x8f1d1e, (t - 0.5) / 0.5);
+    t = -t;
+    return t < 0.5 ? mix(mid, 0x257de0, t / 0.5) : mix(0x257de0, 0x0e3d7e, (t - 0.5) / 0.5);
+}
+std::string ratio_text(double r) {
+    if (r <= 0) return "0";
+    return r >= 1 ? std::format("×{:.2g}", r) : std::format("×1/{:.2g}", 1.0 / r);
+}
+} // namespace
+
+std::filesystem::path write_ratio_svg(const PatternArray& a, const std::vector<double>& ratio, const std::vector<double>& expected,
+                                      const std::filesystem::path& stem, const PcPlotStyle& st, double min_expected) {
+    const auto& codec = a.codec();
+    const std::size_t side = codec.side();
+    const double S = static_cast<double>(st.size);
+    const bool has_y = !st.y_label.empty() || !st.y_levels.empty();
+    const bool has_x = !st.x_label.empty() || !st.x_levels.empty();
+    const double left = has_y ? 74 : 34, top = st.subtitle.empty() ? 52 : 70, right = 150, bottom = has_x ? 64 : 30;
+    const double W = left + S + right, H = top + S + bottom, cell = S / static_cast<double>(side);
+    auto t_of = [](double r) { return r <= 0 ? -1.0 : std::log2(r) / 2.0; };   // x4 -> +1, x1/4 -> -1
+
+    std::ostringstream o;
+    open_svg(o, W, H, st.title);
+    text(o, left, 28, st.title, 16, kInk, "start", R"(font-weight="600")");
+    if (!st.subtitle.empty()) text(o, left, 48, st.subtitle, 12.5, kInk2);
+    if (a.cells() <= 6561) {
+        o << "<g shape-rendering=\"crispEdges\">\n";
+        for (std::size_t i = 0; i < a.cells(); ++i) {
+            if (expected[i] < min_expected) continue;
+            auto ax = codec.axis_indices(i);
+            auto addr = codec.address_of(i);
+            std::vector<Symbol> pat(addr.rbegin(), addr.rend());
+            std::string pat_txt;
+            for (std::size_t j = 0; j < pat.size(); ++j) pat_txt += (j ? "→" : "") + std::to_string(pat[j]);
+            o << std::format(R"(<rect x="{}" y="{}" width="{}" height="{}" fill="{}"><title>box {} · pattern {} · observed {} · expected {:.1f} · {}</title></rect>)",
+                             num(left + static_cast<double>(ax[0]) * cell), num(top + S - static_cast<double>(ax[1] + 1) * cell),
+                             num(cell + 0.02), num(cell + 0.02), hex(diverging(t_of(ratio[i]))), codec.to_string(addr), pat_txt,
+                             group_digits(a.count(i)), expected[i], ratio_text(ratio[i]))
+              << '\n';
+        }
+        o << "</g>\n";
+    } else {
+        Image img(side, side, Rgb{255, 255, 255});
+        for (std::size_t i = 0; i < a.cells(); ++i) {
+            if (expected[i] < min_expected) continue;
+            auto ax = codec.axis_indices(i);
+            img.set(ax[0], ax[1], diverging(t_of(ratio[i])));
+        }
+        o << std::format(R"(<image x="{}" y="{}" width="{}" height="{}" preserveAspectRatio="none" )"
+                         R"(style="image-rendering:pixelated;image-rendering:crisp-edges" href="data:image/png;base64,{}"/>)",
+                         num(left), num(top), num(S), num(S), base64(img.png_bytes()))
+          << '\n';
+    }
+    draw_frame(o, a, st, left, top, S);
+
+    // diverging colour bar: x1/4 (bottom) .. x4 (top)
+    const double bx = left + S + 26, bw = 14, bh = S - 44;
+    text(o, bx, top - 8, "obs / expected", 12, kInk2);
+    const int steps = 96;
+    for (int j = 0; j < steps; ++j) {
+        const double t0 = static_cast<double>(j) / steps;
+        o << std::format(R"(<rect x="{}" y="{}" width="{}" height="{}" fill="{}" shape-rendering="crispEdges"/>)", num(bx),
+                         num(top + bh - (t0 + 1.0 / steps) * bh), num(bw), num(bh / steps + 0.3), hex(diverging(2 * (t0 + 0.5 / steps) - 1)))
+          << '\n';
+    }
+    const std::pair<double, const char*> ticks[] = {{4, "≥ ×4"}, {2, "×2"}, {1, "×1 (as expected)"}, {0.5, "×1/2"}, {0.25, "≤ ×1/4"}};
+    for (const auto& [r, lab] : ticks) {
+        const double y = top + bh - (t_of(r) + 1) / 2 * bh;
+        o << std::format(R"(<line x1="{}" y1="{}" x2="{}" y2="{}" stroke="{}" stroke-width="1"/>)", num(bx + bw), num(y), num(bx + bw + 4), num(y), kInk2) << '\n';
+        text(o, bx + bw + 7, y + 4, lab, 11.5, kInk2);
+    }
+    const double ey = top + S - 14;
+    o << std::format(R"(<rect x="{}" y="{}" width="{}" height="14" fill="#ffffff" stroke="#474747" stroke-width="1"/>)", num(bx), num(ey), num(bw)) << '\n';
+    text(o, bx + bw + 7, ey + 11, std::format("expected < {:g}", min_expected), 11.5, kInk2);
 
     auto path = stem;
     path += ".svg";

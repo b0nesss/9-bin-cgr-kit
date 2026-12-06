@@ -51,6 +51,8 @@ Example configurations:
 | Config | Grid | Data | What it shows |
 |---|---|---|---|
 | `configs/paper_4bin_usgs.ini` | k=2 | **real** USGS catalogue | Reproduction of the Epicentre paper (CSF 2023): 4 zones, its 19 subseries, PI vs the latest period with chance levels, surrogate tests. Results: `docs/reproduction_shaju2023.md` |
+| `configs/eq_9bin_depth_mag.ini` | k=3 | **real** USGS catalogue | Nine bins = 3 depth x 3 magnitude classes, with the paper's subseries and surrogate tests at orders 2 and 3 |
+| `configs/eq_4bin_depth_mag.ini` | k=2 | **real** USGS catalogue | The same grid merged to 2 x 2, for the 9-vs-4 comparison. Results: `docs/eq_9bin_vs_4bin.md` |
 | `configs/nine_bin_depth_mag.ini` | k=3 | synthetic | 9 bins: x-axis = depth (3 levels), y-axis = magnitude (3 levels); publication SVG figures |
 | `configs/paper_4bin_zones.ini` | k=2 | synthetic | Same structure as the paper on the fake catalogue (for trying things out) |
 
@@ -59,6 +61,7 @@ Example configurations:
 | Program | Job |
 |---|---|
 | `cgr_benchmark [dir] [N] [seed]` | Validation of the nine-bin method on sequences with known structure: uniform, weighted, periodic, and "planted" rules. Writes `summary.md` (tables) and SVG figures |
+| `cgr_grid_compare fine=... coarse=... map=...` | Which significant patterns of a finer grid (9 bins) are visible, hidden or reversed in a coarser merge of it (4 bins). See `docs/eq_9bin_vs_4bin.md` |
 | `prepare_usgs_zones out.csv in*.csv` | Earthquake-specific: puts each USGS epicentre into the paper's four zones |
 | `cgr_verify [results_dir]` | Independent check of a 9-bin `cgr_run` result (shares no code with the library) |
 | `cgr_demo` | Walkthrough and background-chapter pictures (Sierpinski triangle, fern, random fill) |
@@ -193,7 +196,7 @@ chance_runs = 20                  ; chance level of the measure for each segment
 [surrogate]
 types = shuffle, markov1          ; uniform | weighted | shuffle | markov1 | periodic
 runs = 100
-order = 3                         ; markov1 is only informative at order >= 3
+orders = 2, 3                     ; (or order = 3); markov1 is skipped below order 3
 seed = 42
 
 [output]
@@ -222,6 +225,7 @@ frequencies are always computed from the observed symbol frequencies, so this is
 | `summary.txt` | Everything below in readable form: frequencies, top/bottom/forbidden patterns (with how many empty boxes chance alone would give), PI with chance levels, surrogate tests. The whole sequence is always analysed as `all`, then each segment |
 | `sequence.csv` | time, symbol for every record |
 | `arrays/<segment>_order<M>.csv/.svg/.png/.bmp` | PC array per segment and order. SVG: colour bar, region grid, labels 1..9, axis names; hover a box in a browser to see its count |
+| `arrays/<segment>_order<M>_obs_exp.svg` | (with `svg`) observed / expected per box: red = more often than if events were independent, blue = less, white = too little data |
 | `reports/<segment>_order<M>_patterns.csv` | Every box: address, pattern (oldest first), count, %, expected %, observed/expected, P(empty by chance) |
 | `points.csv/.png/.bmp` | Chaos-game points of the full sequence |
 | `compare/<measure>_order<M>.csv` | Distance matrix between segments |
