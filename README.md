@@ -237,9 +237,3 @@ It also reports how many points a naive double-precision chaos game would put in
 After a long run of one symbol (e.g. 3,3,3,...) a `double` coordinate rounds to exactly 1.0 and the
 next few boxes are misread (22 of 14,503 order-3 points on the sample data). cgrkit counts patterns
 from the symbols, so its counts are exact; the points are used only for pictures.
-
-## 9. Still to do / to check with your supervisor
-
-* Run the 4-bin configuration on the **real catalogue** and compare with the published tables and
-  the supervisor's MATLAB code (`github.com/cyrilcs1/CGR-EPICENTRE`, `CGR-EQ-Focal-Depth-Analyzer`).
-* Decide the real-data application(s) and the binning choices.
